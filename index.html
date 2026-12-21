@@ -52,7 +52,10 @@ a{color:inherit;text-decoration:none}a:hover{color:#050505}
     </div>
   </div>
   <p data-plat="1" ref="{{ r4 }}" style="font:400 clamp(15px,1.3vw,19px)/1.5 Archivo;color:#4A4946;max-width:420px;margin:clamp(24px,3.5vh,44px) 0 0;text-wrap:balance;opacity:0;transform:translateY(16px)">New workflows, translated for production.</p>
-  <a data-plat="1" ref="{{ r5 }}" href="mailto:quinn@moiremedia.co" style="display:inline-flex;align-items:center;gap:14px;background:#0E0D0C;color:#fff;border:1.5px solid #0E0D0C;border-radius:999px;padding:16px 28px;font:500 12px/1 Archivo;letter-spacing:.16em;margin-top:clamp(24px,3.5vh,40px);opacity:0;transform:translateY(16px);transition:transform .6s cubic-bezier(.34,1.4,.4,1),background .5s" style-hover="transform:translateY(0) scale(1.07);background:#1A1A1A;color:#fff">QUINN@MOIREMEDIA.CO <span style="font-size:16px">→</span></a>
+  <div ref="{{ r5 }}" style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin-top:clamp(24px,3.5vh,40px);opacity:0;transform:translateY(16px)">
+    <a data-plat="1" href="mailto:quinn@moiremedia.co" style="display:inline-flex;align-items:center;gap:14px;background:#0E0D0C;color:#fff;border:1.5px solid #0E0D0C;border-radius:999px;padding:16px 28px;font:500 12px/1 Archivo;letter-spacing:.16em;transition:transform .6s cubic-bezier(.34,1.4,.4,1),background .5s" style-hover="transform:translateY(0) scale(1.07);background:#1A1A1A;color:#fff">QUINN@MOIREMEDIA.CO <span style="font-size:16px">→</span></a>
+    <a data-plat="1" data-dashboard href="https://dashboard.moiremedia.co" style="display:inline-flex;align-items:center;gap:14px;background:transparent;color:#0E0D0C;border:1.5px solid #0E0D0C;border-radius:999px;padding:16px 28px;font:500 12px/1 Archivo;letter-spacing:.16em;transition:transform .6s cubic-bezier(.34,1.4,.4,1),background .5s,color .5s" style-hover="transform:scale(1.07);background:#0E0D0C;color:#fff">DASHBOARD <span style="font-size:16px">→</span></a>
+  </div>
 </div>
 
 <div id="work" ref="{{ s1 }}" style="position:relative;z-index:1;padding:clamp(40px,8vh,96px) clamp(20px,4vw,56px) 40px;max-width:1400px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:clamp(32px,4vw,72px);opacity:0;transform:translateY(40px);transition:opacity 1s,transform 1s cubic-bezier(.2,.8,.2,1)">
@@ -233,6 +236,23 @@ class Component extends DCLogic {
     return refs;
   }
 }
+</script>
+<script>
+// Dashboard button: fade and soften the page out before going to the sign-in page.
+(function(){
+  var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)');
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[data-dashboard]');
+    if(!a||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    if(reduce&&reduce.matches)return;
+    e.preventDefault();
+    var b=document.body;
+    b.style.transition='opacity .6s ease, filter .6s ease';
+    b.style.opacity='0';b.style.filter='blur(8px)';
+    setTimeout(function(){location.href=a.href;},600);
+  });
+  window.addEventListener('pageshow',function(){var b=document.body;b.style.transition='';b.style.opacity='';b.style.filter='';});
+})();
 </script>
 </body>
 </html>
