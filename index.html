@@ -100,11 +100,13 @@ float hash(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); 
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float v=0.,a=.5; mat2 m=mat2(1.6,1.2,-1.2,1.6); for(int i=0;i<4;i++){ v+=a*noise(p); p=m*p; a*=.5; } return v; }
-vec3 field(vec2 p, float t, float act, out float dist){
-  vec2 q=vec2(fbm(p+t*.025), fbm(p+vec2(5.2,1.3)-t*.02));
-  vec2 r=vec2(fbm(p+2.6*q+vec2(1.7,9.2)+t*.04), fbm(p+2.6*q+vec2(8.3,2.8)-t*.03));
-  float f=fbm(p+2.2*r);
-  dist=length(r-.5)+abs(f-.5);
+// warp: the expensive part (20 noise lookups). Computed once per pixel and shared by all three colour samples.
+void warp(vec2 p, float t, out vec2 q, out vec2 r, out float f){
+  q=vec2(fbm(p+t*.025), fbm(p+vec2(5.2,1.3)-t*.02));
+  r=vec2(fbm(p+2.6*q+vec2(1.7,9.2)+t*.04), fbm(p+2.6*q+vec2(8.3,2.8)-t*.03));
+  f=fbm(p+2.2*r);
+}
+vec3 field(vec2 p, vec2 q, vec2 r, float f, float act){
   vec3 white=vec3(.965,.958,.945), cyan=vec3(.74,.92,.94), blue=vec3(.78,.86,.97), lav=vec3(.83,.79,.96), viol=vec3(.78,.72,.92), pink=vec3(.97,.82,.88), peach=vec3(.98,.88,.80), yel=vec3(.97,.94,.78);
   vec3 c=white;
   c=mix(c,blue,smoothstep(.40,.62,f)*act);
@@ -141,11 +143,14 @@ void main(){
   float lens=exp(-rr*rr/(.11+uForce*.08));
   vec2 disp=-d*lens*(.18+uForce*.35) + uVel*lens*.25;
   p+=disp;
-  float distA; vec3 base=field(p,t,act,distA);
+  vec2 q,r; float f; warp(p,t,q,r,f);
+  float distA=length(r-.5)+abs(f-.5);
+  vec3 base=field(p,q,r,f,act);
   // photographic chromatic aberration: RGB sampled at slightly separated coords, strongest at distortion
   float caAmt=(.0025+lens*.012+distA*.004)*act;
   vec2 caDir=normalize(d+vec2(1e-4))*caAmt;
-  float d1,d2; vec3 cr=field(p+caDir,t,act,d1); vec3 cb=field(p-caDir,t,act,d2);
+  // the warp barely changes over the tiny CA offset, so only the fine interference lines are re-sampled
+  vec3 cr=field(p+caDir,q,r,f,act); vec3 cb=field(p-caDir,q,r,f,act);
   vec3 c=vec3(cr.r,base.g,cb.b);
   // grain: heavy, non-uniform; rides with color, evolves in time, colored per channel
   vec2 g=gl_FragCoord.xy; float tt=floor(t*18.);
@@ -193,8 +198,11 @@ class Component extends DCLogic {
     import('./stickman.js').then(({Stickman})=>{
       this.man=new Stickman({canvas:cv,root:cv.parentElement||document.body,spawnEl:this.r2.current,getMouse:()=>this.mouseVP||{x:innerWidth/2,y:innerHeight/2},
         onHit:(dx,dy)=>{const c=this.curRef.current;if(!c)return;c.style.transition='margin .12s ease-out,transform .4s cubic-bezier(.2,.8,.2,1),opacity .3s';c.style.marginLeft=(-22+dx)+'px';c.style.marginTop=(-22+dy)+'px';setTimeout(()=>{c.style.marginLeft='-22px';c.style.marginTop='-22px';},130);}});
+      // Only animate the sprite layer while the little guy is on; otherwise clear it once and leave it idle
+      // (clearing a full-screen canvas every frame costs a full-screen repaint for nothing).
+      if(!(this.props.stickFigure??true)){this.man.ctx.clearRect(0,0,cv.width,cv.height);return;}
       let last=performance.now();
-      const loop=(now)=>{const dt=Math.min((now-last)/1000,.05);last=now;if(this.props.stickFigure??true)this.man.step(dt);else this.man.ctx.clearRect(0,0,cv.width,cv.height);this.spRaf=requestAnimationFrame(loop);};
+      const loop=(now)=>{const dt=Math.min((now-last)/1000,.05);last=now;this.man.step(dt);this.spRaf=requestAnimationFrame(loop);};
       this.spRaf=requestAnimationFrame(loop);
     }).catch(e=>console.error(e));
   }
@@ -206,10 +214,16 @@ class Component extends DCLogic {
     const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
     const a=gl.getAttribLocation(pr,'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
     this.u={}; ['uRes','uTime','uMouse','uVel','uForce','uScroll','uGrain','uMoire'].forEach(n=>this.u[n]=gl.getUniformLocation(pr,n));
-    const resize=()=>{const dpr=Math.min(devicePixelRatio||1,1.25);cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;gl.viewport(0,0,cv.width,cv.height);};
+    // Render scale: starts at up to 1.25x and steps down if this machine can't hold ~50fps, so slower GPUs stay smooth.
+    this.glScale=Math.min(devicePixelRatio||1,1.25);
+    const resize=()=>{cv.width=Math.round(innerWidth*this.glScale);cv.height=Math.round(innerHeight*this.glScale);gl.viewport(0,0,cv.width,cv.height);};
     resize(); this.onResize=resize; window.addEventListener('resize',resize);
     const t0=performance.now();
-    const tick=()=>{
+    let lastT=t0,avg=16.7,warm=0;
+    const tick=(now)=>{
+      const ft=now-lastT; lastT=now;
+      if(ft<100&&++warm>30){ avg+=(ft-avg)*.05;
+        if(avg>20&&this.glScale>.85){ this.glScale=Math.max(.85,this.glScale-.2); resize(); avg=16.7; warm=0; } }
       const c=this.cur,t=this.target,follow=this.props.cursorFollow??true;
       const px=c.x,py=c.y;
       c.x+=(t.x-c.x)*.045; c.y+=(t.y-c.y)*.045;
@@ -238,20 +252,23 @@ class Component extends DCLogic {
 }
 </script>
 <script>
-// Dashboard button: fade and soften the page out before going to the sign-in page.
+// Dashboard button: fade the page out before going to the sign-in page.
+// A plain-colour overlay fading in is a compositor-only opacity change, so it stays at full frame rate
+// (blurring the whole page every frame, on top of the live WebGL field, is what made the old fade stutter).
 (function(){
   var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)');
+  var veil;
   document.addEventListener('click',function(e){
     var a=e.target.closest&&e.target.closest('a[data-dashboard]');
     if(!a||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
     if(reduce&&reduce.matches)return;
     e.preventDefault();
-    var b=document.body;
-    b.style.transition='opacity .6s ease, filter .6s ease';
-    b.style.opacity='0';b.style.filter='blur(8px)';
-    setTimeout(function(){location.href=a.href;},600);
+    if(!veil){veil=document.createElement('div');veil.style.cssText='position:fixed;inset:0;z-index:10000;background:#F6F4F1;opacity:0;pointer-events:none;will-change:opacity;transition:opacity .5s cubic-bezier(.4,0,.2,1)';document.body.appendChild(veil);}
+    veil.getBoundingClientRect();
+    veil.style.opacity='1';
+    setTimeout(function(){location.href=a.href;},500);
   });
-  window.addEventListener('pageshow',function(){var b=document.body;b.style.transition='';b.style.opacity='';b.style.filter='';});
+  window.addEventListener('pageshow',function(){if(veil){veil.style.transition='none';veil.style.opacity='0';veil.getBoundingClientRect();veil.style.transition='opacity .5s cubic-bezier(.4,0,.2,1)';}});
 })();
 </script>
 </body>
