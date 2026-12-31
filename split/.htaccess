@@ -1,1 +1,12 @@
 Options -Indexes
+<IfModule mod_mime.c>
+AddType application/wasm .wasm
+</IfModule>
+<IfModule mod_headers.c>
+<FilesMatch "\.(js|mjs|json|css)$">
+Header set Cache-Control "no-cache"
+</FilesMatch>
+<FilesMatch "\.(onnx|wasm)$">
+Header set Cache-Control "public, max-age=2592000"
+</FilesMatch>
+</IfModule>

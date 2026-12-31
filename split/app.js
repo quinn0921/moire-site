@@ -1,5 +1,6 @@
 import { total, subtotal, soFar, shares, balances, transfers, paidState, sum } from './math.js';
-import { shrink, jpeg, readReceipt } from './read.js';
+import { shrink, jpeg, readReceipt, warm } from './read.js?v=2';
+import { play } from './quinn/moments.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheetEl = $('#sheet'), root = document.documentElement;
 const Q = new URLSearchParams(location.search), G = Q.get('g') || '';
@@ -234,9 +235,15 @@ function patch(r) {
   const t = $('#tot', app); if (t) tween(t, +t.dataset.n, was);
 }
 
-/* The full-screen success moment plugs in here. kind: 'claimed' (receipt fully split), 'paid', 'even', 'joined'. */
-export const moments = { play: null };
-function celebrate(kind, data) { buzz([12, 40, 18]); dispatchEvent(new CustomEvent('split:success', { detail: { kind, data } })); moments.play?.(kind, data); if (kind === 'claimed') toast('Everything is claimed'); if (kind === 'even') toast("Everyone's even"); }
+/* Full-screen cartoon Quinn. kind: 'picked' (I pressed Done), 'claimed' (receipt fully split), 'paid', 'even', 'sent'. */
+function celebrate(kind, data) {
+  const c = me().color, tick = () => buzz([12, 40, 18]), show = (scene, big, small) => play(scene, c, { big, small }, tick);
+  if (kind === 'picked') { const n = data.items.filter(i => i.who.includes(S.me)).length; show('picks', n ? 'Nice picks' : 'Got it', n ? `${plural(n, 'thing')}, all yours` : 'Nothing on this one'); }
+  if (kind === 'claimed') show('picks', 'All split', `${data.store}, done`);
+  if (kind === 'paid') show('paid', 'Paid!', `${money(data.cents)} to ${M(data.to).name}`);
+  if (kind === 'even') show('square', 'All square', 'Nobody owes anybody');
+  if (kind === 'sent') show('sent', 'Sent!', `${data.store} is with the group`);
+}
 
 /* ---------- sheets ---------- */
 let lastFocus; function sheet(h) { if (sheetEl.hidden) lastFocus = document.activeElement; sheetEl.innerHTML = `<div role="dialog" aria-modal="true" tabindex="-1">${h}</div>`; sheetEl.hidden = false; void sheetEl.offsetWidth; sheetEl.classList.add('on'); hap(sheetEl); $('[role=dialog]', sheetEl).focus({ preventScroll: true }); }
@@ -251,15 +258,20 @@ function paySheet() { const m = M(paying.to), a = num(paying.cents), note = enco
 
 /* ---------- actions ---------- */
 async function share(r) { const url = link(r), x = r && R(r), text = x ? (x.even ? `${x.store}, ${money(total(x))}, split ${Object.keys(shares(x)).length} ways` : `${x.store}: tap what you had`) : `Join ${S.name} to split receipts`;
-  if (navigator.share) { try { await navigator.share({ text, url }); } catch (e) { if (e.name !== 'AbortError') copy(url); } } else copy(url); }
+  if (navigator.share) { try { await navigator.share({ text, url }); if (x) celebrate('sent', x); } catch (e) { if (e.name !== 'AbortError') copy(url); } } else copy(url); }
 const copy = async u => { try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { sheet(`<h2>Copy this link</h2><p style="overflow-wrap:anywhere;margin-top:10px;user-select:all;-webkit-user-select:all">${esc(u)}</p><div class="stack">${btn('shut', 'Close', 'k')}</div>`); } };
 const blank = () => ({ store: '', date: today(), items: [{ name: '', cents: 0 }], tax: 0, tip: 0, other: 0, printed: 0, payer: S.me, even: false, people: S.members.map(m => m.id), photo: false, fresh: true });
 let job = 0;
+/** Shows the reading page and reads. undefined: the person went elsewhere meanwhile. */
+async function look(c) {
+  const my = ++job; go('/reading'); let d = null;
+  try { d = await readReceipt(c, p => { const b = $('.prog i', app); if (b) b.style.transform = `scaleX(${Math.max(.05, p)})`; }); } catch (e) { console.error(e); }
+  return my === job && route() === '/reading' ? d : undefined;
+}
 async function snapped(file) {
-  const my = ++job; let c; try { c = await shrink(file); } catch { return toast('That photo could not be opened.'); }
-  photo = await jpeg(await shrink(file, 1600), .75); readUrl && URL.revokeObjectURL(readUrl); readUrl = URL.createObjectURL(photo); go('/reading');
-  let d = null; try { d = await readReceipt(c, p => { const b = $('.prog i', app); if (b) b.style.transform = `scaleX(${Math.max(.05, p)})`; }); } catch (e) { console.error(e); }
-  if (my !== job || route() !== '/reading') return;
+  let c; try { c = await shrink(file); } catch { return toast('That photo could not be opened.'); }
+  photo = await jpeg(await shrink(file, 2400), .8); readUrl && URL.revokeObjectURL(readUrl); readUrl = URL.createObjectURL(photo);
+  const d = await look(c); if (d === undefined) return;
   draft = { ...blank(), photo: true };
   if (d?.items.length) Object.assign(draft, { store: d.store, date: d.date && d.date <= today() ? d.date : today(), items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, note: d.adds ? '' : 'Some of it was hard to read. Fix anything that looks off.' });
   else draft.note = "I couldn't read this one. Type in what you see, or go back and try a flatter, brighter photo.";
@@ -282,7 +294,7 @@ const A = {
     if (up) { photo = null; api(null, { raw: up, q: '&putphoto=' + id }).then(x => { if (x.rev > S.rev) { S = x; if (route() === '/r/' + id && !R(id).final) patch(R(id)); } }).catch(() => toast('The photo did not save, but the receipt did.')); } },
   claim: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || solo) return; const on = !i.who.includes(S.me); buzz();
     const rid = r.id; i.who = on ? [...i.who, S.me] : i.who.filter(w => w !== S.me); patch(r); const s = await act({ op: 'claim', r: rid, i: i.id, on }); const n = R(rid); if (s && n && !n.final) patch(n); },
-  done: async e => { const id = paperOf(route()); const s = await act({ op: 'done', r: id, on: !!e.dataset.on }); if (!s) return; const r = R(id); if (r.final) celebrate('claimed', r); move(r.final ? 'fwd' : '', ''); if (!r.final) scrollTo(0, 0); },
+  done: async e => { const id = paperOf(route()); const s = await act({ op: 'done', r: id, on: !!e.dataset.on }); if (!s) return; const r = R(id); if (r.final) celebrate('claimed', r); else if (e.dataset.on) celebrate('picked', r); move(r.final ? 'fwd' : '', ''); if (!r.final) scrollTo(0, 0); },
   finish: () => { const r = R(paperOf(route())), left = r.items.filter(i => !i.who.length && i.cents).length; if (!left) return ask('Finish without waiting?', "People who haven't picked will owe nothing on this one.", 'Finish', 'close', 'data-m="none"');
     sheet(`<h2>${plural(left, 'item')} nobody claimed</h2><p class="mut" style="margin-top:6px">What should happen to ${left === 1 ? 'it' : 'them'}?</p><div class="stack">${btn('close', 'Split evenly with everyone', 'k', 'data-m="split"')}${btn('close', `I'll take ${left === 1 ? 'it' : 'them'}`, 'f', 'data-m="me"')}${btn('shut', 'Keep waiting', '')}</div>`); },
   close: async e => { const id = paperOf(route()), s = await act({ op: 'close', r: id, mode: e.dataset.m }); if (!s) return; if (sheetEl.classList.contains('on')) closeSheet(); celebrate('claimed', R(id)); move('fwd', ''); },
@@ -292,8 +304,14 @@ const A = {
   unpay: e => ask('Undo this payment?', 'It will count as still owed.', 'Undo it', 'unpay!', `data-k="${esc(e.dataset.k)}"`), 'unpay!': async e => { await act({ op: 'unpay', id: e.dataset.k }); closeSheet(); draw(); },
   whole: e => sheet(paper(R(e.dataset.r)) + `<div class="stack">${btn('shut', 'Close', 'k')}</div>`),
   menu: () => { const r = R(paperOf(route())), run = r.payer === S.me || r.by === S.me, paid = S.payments.some(p => p.r === r.id);
-    sheet(`<h2>${esc(r.store)}</h2><div class="stack">${r.photo ? btn('photo', 'Look at the photo', 'f') : ''}${run && !paid ? `${r.final && !r.even ? btn('reopen', 'Let people pick again', 'f') : ''}${btn('edit', `Edit the ${r.plain ? 'expense' : 'receipt'}`, 'f')}${btn('remove', `Delete the ${r.plain ? 'expense' : 'receipt'}`, 'f')}` : ''}${btn('shut', 'Close', 'k')}</div>`); },
+    sheet(`<h2>${esc(r.store)}</h2><div class="stack">${r.photo ? btn('photo', 'Look at the photo', 'f') : ''}${run && !paid ? `${r.final && !r.even ? btn('reopen', 'Let people pick again', 'f') : ''}${r.photo && !r.even ? btn('rescan', 'Read the photo again', 'f') : ''}${btn('edit', `Edit the ${r.plain ? 'expense' : 'receipt'}`, 'f')}${btn('remove', `Delete the ${r.plain ? 'expense' : 'receipt'}`, 'f')}` : ''}${btn('shut', 'Close', 'k')}</div>`); },
   reopen: async () => { if (await act({ op: 'reopen', r: paperOf(route()) })) { closeSheet(); move('back', ''); } },
+  rescan: async () => { const r = R(paperOf(route())); closeSheet(); const f = await fetch(`api.php?g=${G}&photo=${r.id}`, { headers: { 'X-Me': token } }).catch(() => null); if (!f?.ok) return toast('Could not load the photo.');
+    const b = await f.blob(); readUrl && URL.revokeObjectURL(readUrl); readUrl = URL.createObjectURL(b); photo = null; const d = await look(await shrink(b)); if (d === undefined) return; if (!d?.items.length) { back(); return toast("Still can't read this one."); }
+    // Same line, same picks: keep each old item's id where the new reading matches it.
+    const old = [...r.items], words = n => n.toLowerCase().match(/[a-z]{4,}/g) || [], alike = (a, b) => words(a).some(w => words(b).includes(w)), take = (i, ok) => { if (i.id) return; const k = old.findIndex(o => ok(o, i)); if (k >= 0) i.id = old.splice(k, 1)[0].id; };
+    for (const ok of [(o, i) => o.cents === i.cents && alike(o.name, i.name), (o, i) => o.cents === i.cents, (o, i) => alike(o.name, i.name)]) for (const i of d.items) take(i, ok);
+    draft = { ...structuredClone(r), store: d.store || r.store, date: d.date || r.date, items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, people: S.members.map(m => m.id), note: 'Read again. Saving asks everyone to press Done again.' }; go('/edit', { replace: true }); },
   edit: () => { const r = R(paperOf(route())); draft = { ...structuredClone(r), printed: 0, people: r.even ? [...r.items[0].who] : S.members.map(m => m.id), note: r.even ? '' : 'Saving asks everyone to press Done again.' }; closeSheet(); go(r.plain ? '/expense' : '/edit'); },
   remove: () => ask('Delete this one?', "It goes away for everyone and can't be brought back.", 'Delete it', 'remove!'), 'remove!': async () => { if (await act({ op: 'remove', r: paperOf(route()) })) { closeSheet(); go('/', { replace: true, dir: 'back' }); } },
 };
@@ -305,6 +323,7 @@ addEventListener('touchstart', e => { downAt = [e.touches[0].clientX, e.touches[
 addEventListener('touchmove', e => { if (downAt && Math.hypot(e.touches[0].clientX - downAt[0], e.touches[0].clientY - downAt[1]) > 12) dragged = true; }, { passive: true });
 document.addEventListener('click', e => { if (e.target === sheetEl) return closeSheet(); const b = e.target.closest('[data-a]'); if (!b) return; if (dragged) { dragged = false; return; } if (b.getAttribute('aria-disabled') === 'true') return; if (b.dataset.a !== 'claim') buzz(6); A[b.dataset.a]?.(b); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetEl.classList.contains('on')) return closeSheet(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button][data-a]')) { e.preventDefault(); A[e.target.dataset.a]?.(e.target); } });
+document.addEventListener('click', e => { if (e.target.id === 'file') warm(); }, true);
 document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; snapped(f); } if (e.target.matches('.ep')) { const c = cents(e.target.value); e.target.value = c ? num(c) : ''; } });
 document.addEventListener('input', e => { const t = e.target, D = t.dataset; if (draft && D.x) { if (D.x === 'name') draft.items[0].name = t.value; else if (D.x === 'date') draft.date = t.value; else draft.items[0].cents = Math.max(0, cents(t.value)); $('#note').textContent = eachNote(draft).replace(/&#39;/g, "'"); const c = draft.items[0].cents, n = draft.people.length; $('#tot').textContent = c && n ? money(Math.round(c / n)) : '$0.00'; return; }
   if (!draft || !t.closest('.rc')) return;
@@ -312,14 +331,15 @@ document.addEventListener('input', e => { const t = e.target, D = t.dataset; if 
 document.addEventListener('submit', async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), k = e.target.dataset.f, b = $('button', e.target); if (b.disabled) return; b.disabled = true; document.activeElement?.blur();
   try {
     if (k === 'create') { const j = await api({ op: 'create', name: f.name, key: location.hash.slice(7) }); location.href = `${location.pathname}?g=${j.g}`; }
-    if (k === 'join') { const j = await api({ op: 'join', ...f }); token = j.token; localStorage.setItem(KEY, token); S = j.state; buzz([12, 40, 18]); enter('fwd'); moments.play?.('joined', me()); }
+    if (k === 'join') { const j = await api({ op: 'join', ...f }); token = j.token; localStorage.setItem(KEY, token); S = j.state; buzz([12, 40, 18]); enter('fwd'); }
     if (k === 'profile') { if (f.group !== S.name) await act({ op: 'group', name: f.group }); if (await act({ op: 'profile', ...f })) { toast('Saved'); redraw(); } }
   } catch (x) { toast(x.message); } finally { b.disabled = false; } });
 
+const hello = m => play('welcome', m?.color || '#FFE14D', { big: m ? `Hey, ${m.name}` : 'Hey!', small: 'Good to see you' }, () => buzz([12, 40, 18]));
 function enter(dir) { const r = Q.get('r'); history.replaceState({ depth: 0 }, '', `${location.pathname}?g=${G}#${r && R(r) ? '/r/' + r : route()}`); move(dir, ''); }
 (async () => {
   try {
-    if (G && token) { try { S = await api({ op: 'state', rev: 0 }); return enter(''); } catch (e) { if (e.status !== 401) throw e; localStorage.removeItem(KEY); token = ''; } }
-    if (G) peek = await api({ op: 'peek' }); draw();
+    if (G && token) { try { S = await api({ op: 'state', rev: 0 }); enter(''); return hello(me()); } catch (e) { if (e.status !== 401) throw e; localStorage.removeItem(KEY); token = ''; } }
+    if (G) peek = await api({ op: 'peek' }); draw(); if (G) hello();
   } catch (e) { app.innerHTML = e.status === 404 ? V.broken() : `<h1>Can't connect</h1><p class="sub">${esc(e.message)}</p><div style="height:20px"></div><button class="btn k">Try again</button>`; $('button', app)?.addEventListener('click', () => location.reload()); }
 })();
