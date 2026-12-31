@@ -18,21 +18,21 @@ function glance(src) {
   for (let i = 0; i < p.length - 8; i += 4) { const hi = Math.max(p[i], p[i + 1], p[i + 2]), lo = Math.min(p[i], p[i + 1], p[i + 2]); if (lo > 100 && hi - lo < hi * .25) pale++; if ((i / 4) % w < w - 2) edges.push(Math.abs(p[i + 1] - p[i + 5])); }
   edges.sort((a, b) => b - a); return pale < w * h * .12 || edges[Math.floor(edges.length * .01)] > 32;
 }
-let worker; const start = () => worker ??= new Worker(new URL('./ocr/scan.js', import.meta.url), { type: 'module' });
+let worker; const start = () => worker ??= new Worker(new URL('./ocr/scan.js?v=4', import.meta.url), { type: 'module' });
 /** Fetch the reader while the person is still taking the photo. */
 export const warm = () => { try { start().postMessage({ warm: true }); } catch {} };
-/** Finds the printed lines and works out items, tax, tip and total. onProgress gets 0 to 1. */
+/** Finds the printed lines and works out items, tax, tip and total. onProgress gets 0 to 1, and true while the reader is still downloading. */
 export async function readReceipt(canvas, onProgress = () => {}) {
   start(); const sharpOrDark = glance(canvas);
-  const im = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height), { sort } = await import('./ocr/lines.js');
-  const { rows, got, found, ms } = await new Promise((ok, no) => {
+  const im = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height), { sort } = await import('./ocr/lines.js?v=4');
+  const { rows, got, found, ms, fresh } = await new Promise((ok, no) => {
     const fail = e => { worker?.terminate(); worker = null; no(new Error(e.message || e)); };
-    worker.onerror = fail; worker.onmessage = ({ data: d }) => d.error ? fail(d.error) : d.done ? ok(d.done) : onProgress(d.p);
+    worker.onerror = fail; worker.onmessage = ({ data: d }) => d.error ? fail(d.error) : d.done ? ok(d.done) : onProgress(d.p, d.wait);
     worker.postMessage({ im: { data: im.data, width: im.width, height: im.height } }, [im.data.buffer]);
   });
   // Not a receipt: hardly any writing, or plenty of clearly read writing with no amounts and no receipt words.
   // A blurry receipt is a soft picture with pale paper in it, or many lines read badly. Neither counts as this.
   const said = got.map(b => b.text).join(' '), money = /\d[.,]\s?\d{2}\b|[$€£]\s?\d/.test(said) || rows.some(r => r.cents), words = /total|tax|\bvat\b|\btip\b|receipt|cash|change|visa|order|server|table|qty|invoice|gratuity/i.test(said);
   const sure = got.filter(b => b.score > .85 && b.text.length > 2).length, no = !money && !words && (sure < 8 ? sharpOrDark : sure > found * .7);
-  return Object.assign(sort(rows), { no, rows, got, ms });
+  return Object.assign(sort(rows), { no, fresh, rows, got, ms });
 }
