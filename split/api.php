@@ -29,7 +29,9 @@ function groupFile(string $g): string {
 function readGroup(string $g): array {
   $f = groupFile($g) . '.json';
   if (!is_file($f)) throw new Oops('This group does not exist.', 404);
-  return json_decode((string)file_get_contents($f), true, 64, JSON_THROW_ON_ERROR);
+  $d = json_decode((string)file_get_contents($f), true, 64, JSON_THROW_ON_ERROR);
+  if ($d['name'] === 'Friends' && $d['created'] < 1798752192) $d['name'] = "Quinn's Trip Split";   // the first group, renamed
+  return $d;
 }
 function saveGroup(string $g, array $d): void {
   $f = groupFile($g) . '.json'; $t = $f . '.' . bin2hex(random_bytes(4));
