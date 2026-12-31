@@ -97,3 +97,10 @@ html.back::view-transition-old(root){animation-name:outR;z-index:1}html.back::vi
 @keyframes inR{from{transform:translateX(100%)}}@keyframes outL{to{transform:translateX(-28%);filter:brightness(.9)}}
 @keyframes inL{from{transform:translateX(-28%);filter:brightness(.9)}}@keyframes outR{to{transform:translateX(100%)}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}.scan:after{top:33%;animation:none}}
+/* whole group switch: while it's on, the names above it rest */
+.whole{position:relative;display:flex;align-items:center;gap:12px;min-height:64px;margin-top:12px;padding:10px 16px 10px 18px;border-radius:24px;background:rgba(255,255,255,.55)}.whole .g{flex:1;min-width:0}.whole b,.whole small{display:block}.whole b{font-weight:600}.whole small{font-size:13px;line-height:1.4;letter-spacing:-.1px;opacity:.75}
+.sw{flex:none;width:52px;height:32px;border-radius:16px;padding:2px;background:rgba(17,17,20,.2);transition:background-color .35s var(--ease)}.sw::after{content:"";display:block;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.18);transition:transform .35s var(--ease)}
+[aria-pressed=true]>.sw{background:var(--ink)}[aria-pressed=true]>.sw::after{transform:translateX(20px)}
+.chips .chip,.pick .av{transition:background-color .35s var(--ease),color .35s var(--ease),opacity .35s var(--ease),box-shadow .35s var(--ease),transform .35s var(--ease)}
+.chips.off .chip{background:rgba(17,17,20,.1);color:var(--ink);opacity:.45;transform:none}.chips.off .chip .av{filter:grayscale(1)}
+.pick.off .av{opacity:.4;filter:grayscale(1);box-shadow:none}

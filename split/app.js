@@ -131,7 +131,7 @@ const V = {
     ${d.photo ? btn('photo', 'Look at the photo', '', 'style="margin-top:6px"') : ''}
     <div class="pick" role="radiogroup" aria-label="Who paid"><span class="b">Who paid?</span>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)}" role="button" tabindex="0" data-a="payer" data-m="${esc(m.id)}" aria-checked="${m.id === d.payer}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div><p class="small sub">${esc(M(d.payer).name)} paid.</p>
     <div class="seg" role="radiogroup" aria-label="How to split">${[[0, 'Tap what you had'], [1, 'Split evenly']].map(([v, l]) => `<div role="button" tabindex="0" data-a="mode" data-v="${v}" aria-checked="${!!v === d.even}">${l}</div>`).join('')}</div>
-    ${d.even ? `<div class="pick" aria-label="Who is splitting"><span class="b">Between</span>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)};${d.people.includes(m.id) ? '' : 'opacity:.4'}" role="button" tabindex="0" data-a="person" data-m="${esc(m.id)}" aria-checked="${d.people.includes(m.id)}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div>${allIn(d) ? '<p class="small sub">Anyone who joins later is added too.</p>' : ''}` : ''}
+    ${d.even ? `<div class="pick ${d.all ? 'off' : ''}" role="group" aria-label="Who is splitting"><span class="b">Between</span>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)};${d.people.includes(m.id) ? '' : 'opacity:.4'}" role="button" tabindex="0" data-a="person" data-m="${esc(m.id)}" aria-disabled="${!!d.all}" aria-checked="${d.people.includes(m.id)}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div>${wholeGroup(d)}` : ''}
     <div class="panel"><span class="g"><small id="note">${panelNote(d, off, t)}</small><b id="tot">${money(t)}</b></span>${btn('save', d.id ? 'Save' : 'Looks right', '')}</div>`; },
   expense: () => { const d = draft, who = d.people.length, c = d.items[0].cents;
     return `${nav()}<h1>${d.id ? 'Edit the expense' : 'New expense'}</h1>
@@ -139,8 +139,8 @@ const V = {
     <label class="fld"><span>Amount</span><input data-x="amt" value="${c ? num(c) : ''}" placeholder="$0.00" inputmode="decimal"></label>
     <label class="fld"><span>Date</span><input data-x="date" type="date" value="${esc(d.date)}"></label>
     <p class="b" style="margin:24px 6px 0">Who paid?</p><div class="chips" role="radiogroup" aria-label="Who paid">${S.members.map(m => chip(m, 'payer', m.id === d.payer)).join('')}</div>
-    <p class="b" style="margin:24px 6px 0">Who's paying for it?</p><div class="chips" role="group" aria-label="Who's paying for it">${S.members.map(m => chip(m, 'person', d.people.includes(m.id))).join('')}</div>
-    ${S.members.length > 1 ? btn('everyone', who === S.members.length ? 'Clear all' : 'Pick everyone', '', 'style="margin-top:4px"') : btn('share', ico('share') + 'Invite friends first', 'w', 'data-nt style="margin-top:14px"')}
+    <p class="b" style="margin:24px 6px 0">Who's paying for it?</p><div class="chips ${d.all ? 'off' : ''}" role="group" aria-label="Who's paying for it">${S.members.map(m => chip(m, 'person', d.people.includes(m.id), d.all)).join('')}</div>${wholeGroup(d)}
+    ${S.members.length > 1 ? '' : btn('share', ico('share') + 'Invite friends', 'w', 'data-nt style="margin-top:14px"')}
     <div class="panel"><span class="g"><small id="note">${eachNote(d)}</small><b id="tot">${c && who ? money(Math.round(c / who)) : '$0.00'}</b></span>${btn('save', d.id ? 'Save' : 'Add it', '')}</div>`; },
   receipt: r => { const mineToRun = r.payer === S.me || r.by === S.me, menu = mineToRun || r.photo ? icb('menu', 'dots', 'More') : undefined;
     if (!r.final) { const done = r.done.includes(S.me), amt = soFar(r, S.me), left = r.items.filter(i => !i.who.length && i.cents), wait = S.members.filter(m => !r.done.includes(m.id) && m.id !== S.me), all = !wait.length && done;
@@ -175,9 +175,10 @@ const V = {
     <label class="fld"><span>Cash App</span><input name="cash" value="${esc(me().cash)}" placeholder="$cashtag" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"></label>
     <label class="fld"><span>Group name</span><input name="group" value="${esc(S.name)}" maxlength="30" required></label><p class="small sub">Venmo and Cash App let friends pay you with the amount filled in.</p><div style="height:16px"></div><button class="btn w">Save</button></form>`,
 };
-const chip = (m, a, on) => `<div class="chip ${on ? 'on' : ''}" role="button" tabindex="0" data-a="${a}" data-m="${esc(m.id)}" aria-pressed="${on}">${av(m, 'sm')}${esc(nm(m.id))}</div>`;
-const allIn = d => d.people.length === S.members.length || (!!d.all && d.people.length === d.was);
-const eachNote = d => allIn(d) && d.people.length ? `Everyone, plus late joiners` : d.people.length ? (d.people.length === 1 ? `All on ${esc(nm(d.people[0]) === 'You' ? 'you' : nm(d.people[0]))}` : `Each of ${d.people.length} people`) : 'Pick who owes';
+const chip = (m, a, on, off) => `<div class="chip ${on ? 'on' : ''}" role="button" tabindex="0" data-a="${a}" data-m="${esc(m.id)}" aria-pressed="${on}" aria-disabled="${!!off}">${av(m, 'sm')}${esc(nm(m.id))}</div>`;
+/** The switch under the names: on means everyone, including people who join later, so the names rest. */
+const wholeGroup = d => `<div class="whole" role="button" tabindex="0" data-a="everyone" aria-pressed="${!!d.all}"><span class="g"><b>Split with the group</b><small>Anyone who joins later is added too</small></span><i class="sw"></i></div>`;
+const eachNote = d => d.all && d.people.length ? `Everyone, plus late joiners` : d.people.length ? (d.people.length === 1 ? `All on ${esc(nm(d.people[0]) === 'You' ? 'you' : nm(d.people[0]))}` : `Each of ${d.people.length} people`) : 'Pick who owes';
 const panelNote = (d, off, t) => off ? `Receipt says ${money(d.printed)}` : d.items.some(i => !i.cents) ? 'Missing a price' : d.printed ? 'It all adds up' : 'Total';
 const tel = p => p.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3');
 const nudge = (m, text, r) => `<a class="btn k s" data-nt href="sms:${esc(M(m).phone)}${IOS ? '&' : '?'}body=${esc(encodeURIComponent(`Hey ${M(m).name}, ${text}. ${link(r)}`))}">Nudge</a>`;
@@ -269,7 +270,7 @@ function paySheet() { const m = M(paying.to), a = num(paying.cents), note = enco
 async function share(r) { const url = link(r), x = r && R(r), text = x ? (x.even ? `${x.store}, ${money(total(x))}, split ${Object.keys(shares(x)).length} ways` : `${x.store}: tap what you had`) : `Join ${S.name} to split receipts`;
   if (navigator.share) { try { await navigator.share({ text, url }); if (x) celebrate('sent', x); } catch (e) { if (e.name !== 'AbortError') copy(url); } } else copy(url); }
 const copy = async u => { try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { sheet(`<h2>Copy this link</h2><p style="overflow-wrap:anywhere;margin-top:10px;user-select:all;-webkit-user-select:all">${esc(u)}</p><div class="stack">${btn('shut', 'Close', 'k')}</div>`); } };
-const blank = () => ({ store: '', date: today(), items: [{ name: '', cents: 0 }], tax: 0, tip: 0, other: 0, printed: 0, payer: S.me, even: false, people: S.members.map(m => m.id), photo: false, fresh: true });
+const blank = () => ({ store: '', date: today(), items: [{ name: '', cents: 0 }], tax: 0, tip: 0, other: 0, printed: 0, payer: S.me, even: false, all: true, people: S.members.map(m => m.id), photo: false, fresh: true });
 let job = 0;
 /** Shows the reading page and reads. undefined: the person went elsewhere meanwhile. */
 async function look(c) {
@@ -292,7 +293,11 @@ const A = {
   back, shut: closeSheet, share: e => share(e.dataset.r), go: e => go(e.dataset.to, { dir: e.dataset.to === '/' ? 'back' : 'fwd' }), people: () => go('/people'), open: e => go('/r/' + e.dataset.r),
   filter: e => { filter = e.dataset.m; draw(); }, expense: () => { draft = { ...blank(), even: true, plain: true }; photo = null; go('/expense'); },
   type: () => { draft = blank(); photo = null; go('/edit', { replace: true }); },
-  everyone: () => { draft.people = draft.people.length === S.members.length ? [] : S.members.map(m => m.id); redraw(); },
+  everyone: e => { const d = draft, on = d.all = !d.all, box = e.previousElementSibling; // changed in place, so the switch slides and the names fade
+    if (on) { d.picks = d.people; d.people = S.members.map(m => m.id); } else if (d.picks?.length) d.people = d.picks;
+    e.setAttribute('aria-pressed', on); box.classList.toggle('off', on);
+    for (const c of box.querySelectorAll('[data-m]')) { const in_ = d.people.includes(c.dataset.m); c.setAttribute('aria-disabled', on); if (c.matches('.chip')) { c.classList.toggle('on', in_); c.setAttribute('aria-pressed', in_); } else { c.setAttribute('aria-checked', in_); c.style.opacity = in_ ? '' : .4; } }
+    if (d.plain) { const c = d.items[0].cents, n = d.people.length; $('#note').innerHTML = eachNote(d); $('#tot').textContent = c && n ? money(Math.round(c / n)) : '$0.00'; } hap(box); },
   photo: async () => { let u = draft?.photo && photo ? readUrl : ''; if (!u) { const id = draft?.id || paperOf(route()); const f = await fetch(`api.php?g=${G}&photo=${id}`, { headers: { 'X-Me': token } }); if (!f.ok) return toast('Could not load the photo.'); u = URL.createObjectURL(await f.blob()); } sheet(`<img src="${u}" alt="Receipt photo" style="width:100%;border-radius:16px;display:block"><div class="stack">${btn('shut', 'Close', 'k')}</div>`); },
   addrow: () => { draft.items.push({ name: '', cents: 0 }); redraw(); $(`[data-n="${draft.items.length - 1}"]`)?.focus(); },
   del: e => { draft.items.splice(+e.dataset.k, 1); if (!draft.items.length) draft.items.push({ name: '', cents: 0 }); redraw(); },
@@ -300,7 +305,7 @@ const A = {
   person: e => { const m = e.dataset.m; draft.people = draft.people.includes(m) ? draft.people.filter(x => x !== m) : [...draft.people, m]; redraw(); },
   save: async () => { const d = draft; if (d.plain) { const n = d.items[0].name.trim(); if (!n) return toast('Give it a name.'); if (!d.items[0].cents) return toast('Add the amount.'); d.store = n; }
     const items = d.items.filter(i => i.name.trim() || i.cents); if (!items.some(i => i.cents)) return toast('Add a price to at least one item.'); if (items.some(i => !i.cents)) return toast('One item is missing its price.'); if (d.even && !d.people.length) return toast(d.plain ? "Pick who's paying for it." : 'Pick who is splitting it.');
-    const s = await act({ op: d.id ? 'edit' : 'add', r: d.id, store: d.store, date: d.date, payer: d.payer, items, tax: d.tax, tip: d.tip, other: d.other, even: d.even, plain: !!d.plain, people: d.people, all: d.even && allIn(d) }); if (!s) return;
+    const s = await act({ op: d.id ? 'edit' : 'add', r: d.id, store: d.store, date: d.date, payer: d.payer, items, tax: d.tax, tip: d.tip, other: d.other, even: d.even, plain: !!d.plain, people: d.people, all: d.even && !!d.all }); if (!s) return;
     const id = s.made, up = !d.id && photo; draft = null; printing = id; if (d.id) { depth--; history.back(); return; } go('/r/' + id, { replace: true }); celebrate('added', R(id));
     if (up) { photo = null; api(null, { raw: up, q: '&putphoto=' + id }).then(x => { if (x.rev > S.rev) { S = x; if (route() === '/r/' + id && !R(id).final) patch(R(id)); } }).catch(() => toast('The photo did not save, but the receipt did.')); } },
   claim: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || solo) return; const on = !i.who.includes(S.me); buzz();
@@ -325,8 +330,8 @@ const A = {
     // Same line, same picks: keep each old item's id where the new reading matches it.
     const old = [...r.items], words = n => n.toLowerCase().match(/[a-z]{4,}/g) || [], alike = (a, b) => words(a).some(w => words(b).includes(w)), take = (i, ok) => { if (i.id) return; const k = old.findIndex(o => ok(o, i)); if (k >= 0) i.id = old.splice(k, 1)[0].id; };
     for (const ok of [(o, i) => o.cents === i.cents && alike(o.name, i.name), (o, i) => o.cents === i.cents, (o, i) => alike(o.name, i.name)]) for (const i of d.items) take(i, ok);
-    draft = { ...structuredClone(r), store: d.store || r.store, date: d.date || r.date, items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, people: S.members.map(m => m.id), note: 'Read again. Saving asks everyone to press Done again.' }; go('/edit', { replace: true }); },
-  edit: () => { const r = R(paperOf(route())); draft = { ...structuredClone(r), printed: 0, was: r.items[0].who.length, people: r.even ? [...r.items[0].who] : S.members.map(m => m.id), note: r.even ? '' : 'Saving asks everyone to press Done again.' }; closeSheet(); go(r.plain ? '/expense' : '/edit'); },
+    draft = { ...structuredClone(r), store: d.store || r.store, date: d.date || r.date, items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, all: true, people: S.members.map(m => m.id), note: 'Read again. Saving asks everyone to press Done again.' }; go('/edit', { replace: true }); },
+  edit: () => { const r = R(paperOf(route())); draft = { ...structuredClone(r), printed: 0, all: r.even ? !!r.all : true, people: r.even ? [...r.items[0].who] : S.members.map(m => m.id), note: r.even ? '' : 'Saving asks everyone to press Done again.' }; closeSheet(); go(r.plain ? '/expense' : '/edit'); },
   remove: () => ask('Delete this one?', "It goes away for everyone and can't be brought back.", 'Delete it', 'remove!'), 'remove!': async () => { if (await act({ op: 'remove', r: paperOf(route()) })) { closeSheet(); go('/', { replace: true, dir: 'back' }); } },
 };
 const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); };
@@ -336,7 +341,7 @@ let downAt = null, dragged = false;
 addEventListener('touchstart', e => { downAt = [e.touches[0].clientX, e.touches[0].clientY]; dragged = false; }, { passive: true });
 addEventListener('touchmove', e => { if (downAt && Math.hypot(e.touches[0].clientX - downAt[0], e.touches[0].clientY - downAt[1]) > 12) dragged = true; }, { passive: true });
 document.addEventListener('click', e => { if (e.target === sheetEl) return closeSheet(); const b = e.target.closest('[data-a]'); if (!b) return; if (dragged) { dragged = false; return; } if (b.getAttribute('aria-disabled') === 'true') return; if (b.dataset.a !== 'claim') buzz(6); A[b.dataset.a]?.(b); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetEl.classList.contains('on')) return closeSheet(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button][data-a]')) { e.preventDefault(); A[e.target.dataset.a]?.(e.target); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetEl.classList.contains('on')) return closeSheet(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button][data-a]:not([aria-disabled=true])')) { e.preventDefault(); A[e.target.dataset.a]?.(e.target); } });
 document.addEventListener('click', e => { if (e.target.id === 'file') warm(); }, true);
 document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; snapped(f); } if (e.target.matches('.ep')) { const c = cents(e.target.value); e.target.value = c ? num(c) : ''; } });
 document.addEventListener('input', e => { const t = e.target, D = t.dataset; if (draft && D.x) { if (D.x === 'name') draft.items[0].name = t.value; else if (D.x === 'date') draft.date = t.value; else draft.items[0].cents = Math.max(0, cents(t.value)); $('#note').textContent = eachNote(draft).replace(/&#39;/g, "'"); const c = draft.items[0].cents, n = draft.people.length; $('#tot').textContent = c && n ? money(Math.round(c / n)) : '$0.00'; return; }
