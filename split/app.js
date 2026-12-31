@@ -1,5 +1,5 @@
 import { total, subtotal, soFar, shares, balances, transfers, paidState, sum } from './math.js';
-import { shrink, jpeg, readReceipt, warm } from './read.js?v=4';
+import { shrink, jpeg, readReceipt, warm } from './read.js?v=5';
 import { play } from './quinn/moments.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheetEl = $('#sheet'), root = document.documentElement;
@@ -179,7 +179,8 @@ const chip = (m, a, on, off) => `<div class="chip ${on ? 'on' : ''}" role="butto
 /** The switch under the names: on means everyone, including people who join later, so the names rest. */
 const wholeGroup = d => `<div class="whole" role="button" tabindex="0" data-a="everyone" aria-pressed="${!!d.all}"><span class="g"><b>Split with the group</b><small>Anyone who joins later is added too</small></span><i class="sw"></i></div>`;
 const eachNote = d => d.all && d.people.length ? `Everyone, plus late joiners` : d.people.length ? (d.people.length === 1 ? `All on ${esc(nm(d.people[0]) === 'You' ? 'you' : nm(d.people[0]))}` : `Each of ${d.people.length} people`) : 'Pick who owes';
-const panelNote = (d, off, t) => off ? `Receipt says ${money(d.printed)}` : d.items.some(i => !i.cents) ? 'Missing a price' : d.printed ? 'It all adds up' : 'Total';
+const unread = d => { if (d.guess) return `${d.guess} was hard to read. Its price is what's left of the total, so check it.`; const n = d.unsure, few = n === 1 ? 'One price was' : `${n} prices were`; return `${few} too hard to read. ${d.gap ? `Together they come to ${money(d.gap)}.` : 'The photo can help you fill it in.'}`; };
+const panelNote = (d, off, t) => d.printed && d.items.some(i => !i.cents && i.name.trim()) ? `${plural(d.items.filter(i => !i.cents && i.name.trim()).length, 'price')} to fill in` : off ? `Receipt says ${money(d.printed)}` : d.items.some(i => !i.cents) ? 'Missing a price' : d.printed ? 'It all adds up' : 'Total';
 const tel = p => p.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3');
 const nudge = (m, text, r) => `<a class="btn k s" data-nt href="sms:${esc(M(m).phone)}${IOS ? '&' : '?'}body=${esc(encodeURIComponent(`Hey ${M(m).name}, ${text}. ${link(r)}`))}">Nudge</a>`;
 
@@ -285,7 +286,7 @@ async function snapped(file) {
   const d = await look(c); if (d === undefined) return;
   if (d?.no) { photo = null; celebrate('nope'); return back(); }
   draft = { ...blank(), photo: true };
-  if (d?.items.length) Object.assign(draft, { store: d.store, date: d.date && d.date <= today() ? d.date : today(), items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, note: d.adds ? '' : 'Some of it was hard to read. Fix anything that looks off.' });
+  if (d?.items.length) Object.assign(draft, { store: d.store, date: d.date && d.date <= today() ? d.date : today(), items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, note: d.adds ? '' : d.unsure || d.guess ? unread(d) : 'Some of it was hard to read. Fix anything that looks off.' });
   else draft.note = "I couldn't read this one. Type in what you see, or go back and try a flatter, brighter photo.";
   buzz(); go('/edit', { replace: true });
 }
@@ -330,7 +331,7 @@ const A = {
     // Same line, same picks: keep each old item's id where the new reading matches it.
     const old = [...r.items], words = n => n.toLowerCase().match(/[a-z]{4,}/g) || [], alike = (a, b) => words(a).some(w => words(b).includes(w)), take = (i, ok) => { if (i.id) return; const k = old.findIndex(o => ok(o, i)); if (k >= 0) i.id = old.splice(k, 1)[0].id; };
     for (const ok of [(o, i) => o.cents === i.cents && alike(o.name, i.name), (o, i) => o.cents === i.cents, (o, i) => alike(o.name, i.name)]) for (const i of d.items) take(i, ok);
-    draft = { ...structuredClone(r), store: d.store || r.store, date: d.date || r.date, items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, all: true, people: S.members.map(m => m.id), note: 'Read again. Saving asks everyone to press Done again.' }; go('/edit', { replace: true }); },
+    draft = { ...structuredClone(r), store: d.store || r.store, date: d.date || r.date, items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, all: true, people: S.members.map(m => m.id), note: (d.unsure || d.guess ? unread(d) + ' ' : 'Read again. ') + 'Saving asks everyone to press Done again.' }; go('/edit', { replace: true }); },
   edit: () => { const r = R(paperOf(route())); draft = { ...structuredClone(r), printed: 0, all: r.even ? !!r.all : true, people: r.even ? [...r.items[0].who] : S.members.map(m => m.id), note: r.even ? '' : 'Saving asks everyone to press Done again.' }; closeSheet(); go(r.plain ? '/expense' : '/edit'); },
   remove: () => ask('Delete this one?', "It goes away for everyone and can't be brought back.", 'Delete it', 'remove!'), 'remove!': async () => { if (await act({ op: 'remove', r: paperOf(route()) })) { closeSheet(); go('/', { replace: true, dir: 'back' }); } },
 };
