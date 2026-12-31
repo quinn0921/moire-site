@@ -91,11 +91,12 @@ function fillReceipt(array $d, array $in, ?array $old = null): array {
     $id = is_string($i['id'] ?? null) && isset($before[$i['id']]) ? $i['id'] : randId(8);
     $name = str($i['name'] ?? '', 60);
     $items[] = ['id' => $id, 'name' => $name === '' ? 'Item' : $name, 'cents' => cents($i['cents'] ?? null),
-      'who' => $even ? $people : (empty($old['even']) ? ($before[$id]['who'] ?? []) : [])];
+      'who' => $even ? $people : (empty($old['even']) ? ($before[$id]['who'] ?? []) : [])]
+      + (!$even && empty($old['even']) && !empty($before[$id]['all']) ? ['all' => true] : []);
   }
   $date = is_string($in['date'] ?? null) && preg_match('/^\d{4}-\d\d-\d\d$/', $in['date']) ? $in['date'] : gmdate('Y-m-d');
   $r = ['store' => str($in['store'] ?? '', 50) ?: 'Receipt', 'date' => $date, 'payer' => $in['payer'], 'items' => $items,
-    'tax' => cents($in['tax'] ?? 0), 'tip' => cents($in['tip'] ?? 0), 'other' => cents($in['other'] ?? 0, -5000000), 'even' => $even, 'plain' => $even && !empty($in['plain'])];
+    'tax' => cents($in['tax'] ?? 0), 'tip' => cents($in['tip'] ?? 0), 'other' => cents($in['other'] ?? 0, -5000000), 'even' => $even, 'plain' => $even && !empty($in['plain']), 'all' => $even && !empty($in['all'])];
   if (total($r) <= 0) throw new Oops('The total has to be more than zero.', 400);
   if (array_sum(array_column($items, 'cents')) <= 0) throw new Oops('Add a price to at least one item.', 400);
   return $r;
@@ -170,6 +171,9 @@ function handleRequest(): array {
       if (count($d['members']) >= 40) throw new Oops('This group is full.', 409);
       $id = randId(8);
       $d['members'][] = ['id' => $id, 'name' => $name, 'phone' => $ph, 'color' => COLORS[count($d['members']) % count(COLORS)], 'venmo' => '', 'cash' => '', 'tokens' => [hash('sha256', $token)]];
+      // Anything split with everyone includes whoever joins later. Payments already made stay as they are; the balances show the difference.
+      foreach ($d['receipts'] as &$r) foreach ($r['items'] as &$i) if (!empty($r['all']) || !empty($i['all'])) $i['who'][] = $id;
+      unset($r, $i);
       return $id;
     });
     return ['token' => $token, 'state' => view($d, $me)];
@@ -205,6 +209,21 @@ function handleRequest(): array {
           $r['done'] = array_values(array_diff($r['done'], [$me])); return null;
         }
         throw new Oops('That item is gone.', 404);
+      case 'everyone':
+        $r = &receipt($d, $in['r'] ?? ''); openReceipt($r);
+        foreach ($r['items'] as &$i) if ($i['id'] === ($in['i'] ?? '')) {
+          $i['all'] = !empty($in['on']); $i['who'] = $i['all'] ? memberIds($d) : [];
+          $r['done'] = array_values(array_diff($r['done'], [$me])); return null;
+        }
+        throw new Oops('That item is gone.', 404);
+      case 'out':   // step out of, or back into, everything split with everyone on a finished receipt
+        $r = &receipt($d, $in['r'] ?? ''); $any = false;
+        foreach ($d['payments'] as $p) if ($p['r'] === $r['id'] && $p['from'] === $me) throw new Oops('You already paid for this one. Undo that first in Settle up.', 409);
+        foreach ($r['items'] as &$i) if (!empty($r['all']) || !empty($i['all'])) {
+          $rest = array_values(array_diff($i['who'], [$me])); if (!empty($in['on']) && !$rest) throw new Oops("You're the only one left on it.", 409);
+          $i['who'] = !empty($in['on']) ? $rest : [...$rest, $me]; $any = true;
+        }
+        if (!$any) throw new Oops('Nothing here is split with everyone.', 409); return null;
       case 'done':
         $r = &receipt($d, $in['r'] ?? ''); openReceipt($r);
         $r['done'] = array_values(array_diff($r['done'], [$me])); if (!empty($in['on'])) $r['done'][] = $me;
