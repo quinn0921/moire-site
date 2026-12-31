@@ -1,10 +1,11 @@
 // Success moments for the receipt app. Same drawings and timings as the Figma scenes S1 to S4.
-// Usage: playSuccess(container, 'welcome'|'nope'|'picks'|'paid'|'sent'|'square', {onImpact, onDone}).  onImpact fires when a thumb lands: put the haptic there.
+// Usage: playSuccess(container, 'welcome'|'nope'|'added'|'picks'|'paid'|'sent'|'square', {onImpact, onDone}).  onImpact fires when a thumb lands: put the haptic there.
 // text: {small, big, bg} changes the words and the person color. Names are escaped here, and long ones shrink to fit.
 (function(root){
 const {P,C}=typeof require==='function'?require('./avatar.js'):root.QuinnAvatar;
 const PEOPLE={quinn:'#FFE14D',maya:'#FFA9DA',theo:'#93D8FF',jess:'#A6EC8A'};
 const SCENES={
+ added:{bg:'quinn',small:'Night Owl Noodles, $137.50',big:'Added!',eyes:'wink',k:.65,conf:12,end:2.2},
  nope:{bg:'quinn',small:'',big:'Go fuck yourself',big2:"that's not a receipt.",eyes:'open',wave:1,say:1,k:.75,conf:0,end:3.4},
  welcome:{bg:'quinn',small:'Good to see you',big:'Hey!',eyes:'open',wave:1,k:.6,conf:0,end:2.5},
  picks:{bg:'maya',small:'3 things, all yours',big:'Nice picks',eyes:'wink',k:.85,conf:16,end:2.7},
