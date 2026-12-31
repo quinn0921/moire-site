@@ -54,13 +54,26 @@ async function api(body, opt = {}) {
   if (!res.ok) throw Object.assign(new Error(j.error), { status: res.status });
   return j;
 }
-async function act(body, opt) {
-  if (busy) return null; busy = true;
-  try { const s = await api(body, opt); S = s; return s; } catch (e) { toast(e.message); await pull(true).catch(() => {}); return null; } finally { busy = false; }
+// Changes go out one at a time, in the order they were tapped. Item taps queue up, so quick tapping on a slow
+// connection never loses one, and each reply is laid under the taps still on their way.
+let chain = Promise.resolve(), queued = 0, solo = false; const taps = new Map();
+const settle = s => { for (const [k, { on }] of taps) { const [r, i] = k.split(':'), it = s.receipts.find(x => x.id === r)?.items.find(x => x.id === i); if (it) it.who = [...it.who.filter(w => w !== s.me), ...(on ? [s.me] : [])]; } return s; };
+function act(body, opt) {
+  const tap = body?.op === 'claim', k = tap && `${body.r}:${body.i}`, mark = { on: body?.on };
+  if (solo) return Promise.resolve(null);
+  if (tap) taps.set(k, mark); else solo = true;
+  queued++; busy = true;
+  const run = chain.then(async () => {
+    const landed = () => { if (tap && taps.get(k) === mark) taps.delete(k); };
+    try { const s = await api(body, opt); landed(); return S = settle(s); }
+    catch (e) { landed(); toast(e.message); await pull(true).catch(() => {}); return null; }
+    finally { if (!tap) solo = false; busy = --queued > 0; }
+  });
+  chain = run; return run;
 }
 async function pull(force) {
   if (!token || (busy && !force)) return; const s = await api({ op: 'state', rev: force ? 0 : S?.rev || 0 });
-  if (s.same || (busy && !force) || (S && s.rev < S.rev)) return; const old = S; S = s; refresh(old);
+  if (s.same || (busy && !force) || (S && s.rev < S.rev)) return; const old = S; S = settle(s); refresh(old);
 }
 setInterval(() => { if (!document.hidden && S) pull().catch(() => {}); }, 3500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S) pull().catch(() => {}); });
@@ -267,7 +280,7 @@ const A = {
     const s = await act({ op: d.id ? 'edit' : 'add', r: d.id, store: d.store, date: d.date, payer: d.payer, items, tax: d.tax, tip: d.tip, other: d.other, even: d.even, plain: !!d.plain, people: d.people }); if (!s) return;
     const id = s.made, up = !d.id && photo; draft = null; printing = id; if (d.id) { depth--; history.back(); return; } go('/r/' + id, { replace: true });
     if (up) { photo = null; api(null, { raw: up, q: '&putphoto=' + id }).then(x => { if (x.rev > S.rev) { S = x; if (route() === '/r/' + id && !R(id).final) patch(R(id)); } }).catch(() => toast('The photo did not save, but the receipt did.')); } },
-  claim: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || busy) return; const on = !i.who.includes(S.me); buzz();
+  claim: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || solo) return; const on = !i.who.includes(S.me); buzz();
     const rid = r.id; i.who = on ? [...i.who, S.me] : i.who.filter(w => w !== S.me); patch(r); const s = await act({ op: 'claim', r: rid, i: i.id, on }); const n = R(rid); if (s && n && !n.final) patch(n); },
   done: async e => { const id = paperOf(route()); const s = await act({ op: 'done', r: id, on: !!e.dataset.on }); if (!s) return; const r = R(id); if (r.final) celebrate('claimed', r); move(r.final ? 'fwd' : '', ''); if (!r.final) scrollTo(0, 0); },
   finish: () => { const r = R(paperOf(route())), left = r.items.filter(i => !i.who.length && i.cents).length; if (!left) return ask('Finish without waiting?', "People who haven't picked will owe nothing on this one.", 'Finish', 'close', 'data-m="none"');
