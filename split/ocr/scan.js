@@ -1,8 +1,8 @@
 // Runs in a worker: finds and reads the printed text in a receipt photo, on the phone itself.
 // Models: PP-OCRv6 small (Apache 2.0), text reader cut down to Latin letters. Engine: ONNX Runtime Web (MIT).
-import * as ort from './ort.wasm.min.mjs';
+import * as ort from './ort.js';
 import { layout } from './lines.js';
-ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL('./', import.meta.url).href;
+ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: new URL('./ort-wasm.js', import.meta.url).href, wasm: new URL('./ort-wasm.wasm', import.meta.url).href };
 const at = f => new URL(f, import.meta.url).href;
 let kit; const load = () => kit ??= (async () => {
   const [find, read, letters] = await Promise.all([ort.InferenceSession.create(at('find.onnx')), ort.InferenceSession.create(at('read.onnx')), fetch(at('letters.json')).then(r => r.json()).then(l => l.map(c => c > '\u00ff' && c < '\u0180' ? null : c))]);
@@ -90,7 +90,7 @@ export async function scan(im, tell = () => {}) {
   mark(); tell(.35); boxes = boxes.filter(b => b.w > b.h * .55); const got = []; let i = 0;
   for (const b of boxes) { got.push(await read(pic, b)); tell(.35 + .62 * ++i / boxes.length); }
   mark(); const rows = await layout(got.filter(b => b.text && b.score > .5), b => read(pic, b));
-  return { rows, got, ms: T.slice(1).map((t, i) => Math.round(t - T[i])) };
+  return { rows, got, found: boxes.length, ms: T.slice(1).map((t, i) => Math.round(t - T[i])) };
 }
 self.onmessage = async ({ data }) => {
   if (data.warm) return void load().catch(() => {});

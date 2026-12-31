@@ -1,5 +1,5 @@
 import { total, subtotal, soFar, shares, balances, transfers, paidState, sum } from './math.js';
-import { shrink, jpeg, readReceipt, warm } from './read.js?v=2';
+import { shrink, jpeg, readReceipt, warm } from './read.js?v=3';
 import { play } from './quinn/moments.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheetEl = $('#sheet'), root = document.documentElement;
@@ -242,6 +242,7 @@ function celebrate(kind, data) {
   if (kind === 'claimed') show('picks', 'All split', `${data.store}, done`);
   if (kind === 'paid') show('paid', 'Paid!', `${money(data.cents)} to ${M(data.to).name}`);
   if (kind === 'even') show('square', 'All square', 'Nobody owes anybody');
+  if (kind === 'nope') play('nope', c, {}, tick);
   if (kind === 'sent') show('sent', 'Sent!', `${data.store} is with the group`);
 }
 
@@ -272,6 +273,7 @@ async function snapped(file) {
   let c; try { c = await shrink(file); } catch { return toast('That photo could not be opened.'); }
   photo = await jpeg(await shrink(file, 2400), .8); readUrl && URL.revokeObjectURL(readUrl); readUrl = URL.createObjectURL(photo);
   const d = await look(c); if (d === undefined) return;
+  if (d?.no) { photo = null; celebrate('nope'); return back(); }
   draft = { ...blank(), photo: true };
   if (d?.items.length) Object.assign(draft, { store: d.store, date: d.date && d.date <= today() ? d.date : today(), items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, note: d.adds ? '' : 'Some of it was hard to read. Fix anything that looks off.' });
   else draft.note = "I couldn't read this one. Type in what you see, or go back and try a flatter, brighter photo.";
