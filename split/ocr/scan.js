@@ -1,7 +1,7 @@
 // Runs in a worker: finds and reads the printed text in a receipt photo, on the phone itself.
 // Models: PP-OCRv6 small (Apache 2.0), text reader cut down to Latin letters. Engine: ONNX Runtime Web (MIT).
 import * as ort from './ort.js';
-import { layout, sort } from './lines.js?v=4';
+import { layout, sort } from './lines.js?v=5';
 ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: new URL('./ort-wasm.js', import.meta.url).href };
 const at = f => new URL(f, import.meta.url).href, PARTS = [['read.pack', 3202556], ['find.pack', 2670172], ['ort-wasm.wasm', 14848852]], ALL = PARTS.reduce((n, p) => n + p[1], 0);
 let kit, down = 0, hear = null, took = {}; const heard = () => hear?.(Math.min(1, down / ALL));
