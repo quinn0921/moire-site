@@ -13,7 +13,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const money = c => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = c => (c / 100).toFixed(2);
 const cents = s => { const m = String(s).replace(/[^\d.,-]/g, '').replace(/,(?=\d{1,2}$)/, '.').replace(/,/g, ''); const n = Math.round(parseFloat(m) * 100); return Number.isFinite(n) ? n : 0; };
-const P = {
+const P = { group: '<circle cx="9" cy="8" r="3.4"/><path d="M2.500 20c.3-4 2.900-6.300 6.500-6.300s6.200 2.300 6.500 6.300"/><path d="M15.500 4.900a3.400 3.400 0 0 1 0 6.200"/><path d="M18.300 14.300c2 .9 3.100 2.900 3.300 5.700"/>',
   camera: '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/>',
   left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>', check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   share: '<path d="M12 2v13"/><path d="m16 6-4-4-4 4"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>', dots: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>' };
@@ -58,9 +58,9 @@ async function api(body, opt = {}) {
 // Changes go out one at a time, in the order they were tapped. Item taps queue up, so quick tapping on a slow
 // connection never loses one, and each reply is laid under the taps still on their way.
 let chain = Promise.resolve(), queued = 0, solo = false; const taps = new Map();
-const settle = s => { for (const [k, { on }] of taps) { const [r, i] = k.split(':'), it = s.receipts.find(x => x.id === r)?.items.find(x => x.id === i); if (it) it.who = [...it.who.filter(w => w !== s.me), ...(on ? [s.me] : [])]; } return s; };
+const settle = s => { for (const [k, { on, all }] of taps) { const [r, i] = k.split(':'), it = s.receipts.find(x => x.id === r)?.items.find(x => x.id === i); if (it && all) { it.all = on; it.who = on ? s.members.map(m => m.id) : []; } else if (it) it.who = [...it.who.filter(w => w !== s.me), ...(on ? [s.me] : [])]; } return s; };
 function act(body, opt) {
-  const tap = body?.op === 'claim', k = tap && `${body.r}:${body.i}`, mark = { on: body?.on };
+  const tap = body?.op === 'claim' || body?.op === 'everyone', k = tap && `${body.r}:${body.i}`, mark = { on: body?.on, all: body?.op === 'everyone' };
   if (solo) return Promise.resolve(null);
   if (tap) taps.set(k, mark); else solo = true;
   queued++; busy = true;
@@ -85,7 +85,8 @@ const hlSvg = c => `<svg viewBox="0 0 100 32" preserveAspectRatio="none"><path f
 const segs = who => who.map((w, k) => `<i data-w="${esc(w)}" style="left:${k * 100 / who.length}%;width:${100 / who.length}%">${hlSvg(M(w).color)}</i>`).join('');
 const whoAv = who => who.length ? who.slice(0, 5).map(w => av(M(w), 'sm')).join('') : '<span class="open"></span>';
 const line = (r, i, tap) => { const mine = i.who.includes(S.me);
-  return `<div class="li" data-i="${esc(i.id)}" ${tap ? `role="button" tabindex="0" data-a="claim" aria-pressed="${mine}"` : ''} aria-label="${esc(`${i.name}, ${money(i.cents)}, ${i.who.length ? list(i.who.map(nm)) : 'nobody yet'}`)}"><span class="hl">${segs(i.who)}</span><span class="n">${esc(i.name)}</span><span class="who">${whoAv(i.who)}</span><span class="p">${num(i.cents)}</span></div>`; };
+  return `<div class="li" data-i="${esc(i.id)}" ${tap ? `role="button" tabindex="0" data-a="claim" aria-pressed="${mine}"` : ''} aria-label="${esc(`${i.name}, ${money(i.cents)}, ${i.who.length ? list(i.who.map(nm)) : 'nobody yet'}`)}"><span class="hl">${segs(i.who)}</span><span class="n">${esc(i.name)}</span><span class="who">${i.all ? `<b class="allof">${i.who.length < S.members.length ? `All but ${S.members.length - i.who.length}` : 'All'}</b>` : whoAv(i.who)}</span><span class="p">${num(i.cents)}</span>${tap ? `<span class="ev ${i.all ? 'on' : ''}" role="button" tabindex="0" data-a="everyone1" aria-pressed="${!!i.all}" aria-label="Split ${esc(i.name)} with everyone">${ico('group')}</span>` : ''}</div>`; };
+const hasAll = r => r.all || r.items.some(i => i.all);
 const extras = r => [['Tax', r.tax], ['Tip', r.tip], [r.other < 0 ? 'Discount' : 'Fees', r.other]].filter(x => x[1]);
 const totals = rows => rows.map(([a, b, t]) => `<div class="tl ${t ? 't' : ''}"><span>${esc(a)}</span><span>${num(b)}</span></div>`).join('');
 const paper = (r, tap) => `<div class="rc ${printing === r.id ? 'print' : ''}" data-paper="${esc(r.id)}"><div class="pp">${receiptHead(r)}${r.items.map(i => line(r, i, tap)).join('')}<div class="dash"></div>${totals([...extras(r), ['Total', total(r), 1]])}</div></div>`;
@@ -93,6 +94,9 @@ const frac = n => ({ 1: '', 2: ', half' }[n] ?? `, 1/${n}`);
 const myPaper = (r, m, amt) => { const mine = r.items.filter(i => i.who.includes(m)), s = subtotal(r), w = sum(mine.map(i => i.cents / i.who.length)), it = mine.map(i => Math.round(i.cents / i.who.length)), ex = extras(r).map(([a, b]) => [a, Math.round(b * w / s)]);
   const off = amt - sum(it) - sum(ex.map(x => x[1])); if (ex.length) ex.at(-1)[1] += off; else if (it.length) it[it.length - 1] += off;
   return `<div class="rc" data-paper="${esc(r.id)}"><div class="pp">${receiptHead(r)}${mine.map((i, k) => `<div class="li"><span class="n">${esc(i.name + frac(i.who.length))}</span><span class="p">${num(it[k])}</span></div>`).join('')}<div class="dash"></div>${totals([...ex, [m === S.me ? 'You' : M(m).name, amt, 1]])}</div></div>`; };
+/** Someone paid, and then the split changed because people joined or stepped out. */
+const gap = (r, m) => { const p = S.payments.find(x => x.r === r.id && x.from === m); return p ? p.cents - (shares(r)[m] || 0) : 0; };
+const gapNote = (r, m) => { const g = gap(r, m), p = S.payments.find(x => x.r === r.id && x.from === m); return !g ? '' : `<p class="sub" style="margin-bottom:12px">You paid ${money(p.cents)}. The split changed since, so ${g > 0 ? `${money(g)} comes back to you` : `you owe ${money(-g)} more`} in Settle up.</p>`; };
 const rrow = r => { const f = r.final ? shares(r)[S.me] || 0 : 0, left = r.items.filter(i => !i.who.length).length;
   const st = r.final ? `Your part ${money(f)}` : !r.done.includes(S.me) ? 'Tap what you had' : left ? `${plural(left, 'item')} left` : 'Waiting on others';
   return `<div class="row" role="button" tabindex="0" data-a="open" data-r="${esc(r.id)}">${av(M(r.payer))}<span class="g"><span class="b">${esc(r.store)}</span><span class="small mut">${esc(nm(r.payer))} paid</span></span><span class="r"><span class="b">${money(total(r))}</span><span class="small ${r.final ? 'mut' : 'b'}">${st}</span></span></div>`; };
@@ -127,7 +131,7 @@ const V = {
     ${d.photo ? btn('photo', 'Look at the photo', '', 'style="margin-top:6px"') : ''}
     <div class="pick" role="radiogroup" aria-label="Who paid"><span class="b">Who paid?</span>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)}" role="button" tabindex="0" data-a="payer" data-m="${esc(m.id)}" aria-checked="${m.id === d.payer}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div><p class="small sub">${esc(M(d.payer).name)} paid.</p>
     <div class="seg" role="radiogroup" aria-label="How to split">${[[0, 'Tap what you had'], [1, 'Split evenly']].map(([v, l]) => `<div role="button" tabindex="0" data-a="mode" data-v="${v}" aria-checked="${!!v === d.even}">${l}</div>`).join('')}</div>
-    ${d.even ? `<div class="pick" aria-label="Who is splitting"><span class="b">Between</span>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)};${d.people.includes(m.id) ? '' : 'opacity:.4'}" role="button" tabindex="0" data-a="person" data-m="${esc(m.id)}" aria-checked="${d.people.includes(m.id)}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div>` : ''}
+    ${d.even ? `<div class="pick" aria-label="Who is splitting"><span class="b">Between</span>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)};${d.people.includes(m.id) ? '' : 'opacity:.4'}" role="button" tabindex="0" data-a="person" data-m="${esc(m.id)}" aria-checked="${d.people.includes(m.id)}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div>${allIn(d) ? '<p class="small sub">Anyone who joins later is added too.</p>' : ''}` : ''}
     <div class="panel"><span class="g"><small id="note">${panelNote(d, off, t)}</small><b id="tot">${money(t)}</b></span>${btn('save', d.id ? 'Save' : 'Looks right', '')}</div>`; },
   expense: () => { const d = draft, who = d.people.length, c = d.items[0].cents;
     return `${nav()}<h1>${d.id ? 'Edit the expense' : 'New expense'}</h1>
@@ -141,6 +145,7 @@ const V = {
   receipt: r => { const mineToRun = r.payer === S.me || r.by === S.me, menu = mineToRun || r.photo ? icb('menu', 'dots', 'More') : undefined;
     if (!r.final) { const done = r.done.includes(S.me), amt = soFar(r, S.me), left = r.items.filter(i => !i.who.length && i.cents), wait = S.members.filter(m => !r.done.includes(m.id) && m.id !== S.me), all = !wait.length && done;
       return `${nav('', menu)}<h1>${done && all && left.length ? `${plural(left.length, 'item')} left` : 'Tap what you had'}</h1>${done && left.length && all ? `<p class="sub">Everyone's done picking, and nobody claimed ${left.length === 1 ? esc(left[0].name) : 'these'}.</p>` : ''}
+      ${!done && !hasAll(r) ? `<p class="sub tip">${ico('group')}<span>splits an item with everyone, even people who join later.</span></p>` : ''}
       ${paper(r, !done)}<div class="st">${S.members.map(m => `<span>${av(m, 'sm')}${r.done.includes(m.id) ? `${esc(nm(m.id))}${ico('check')}` : `<b class="b">${esc(nm(m.id))}</b>`}</span>`).join('')}</div>
       <div class="stack" style="margin-top:20px">${mineToRun && done && left.length && all ? btn('close', `Split ${left.length === 1 ? 'it' : 'them'} evenly`, 'k', 'data-m="split"') + btn('close', `I'll take ${left.length === 1 ? 'it' : 'them'}`, 'w', 'data-m="me"') : ''}
       ${btn('share', ico('share') + (S.members.length < 2 ? 'Text your friends the link' : 'Text the group'), mineToRun && done && left.length && all ? '' : 'w', `data-nt data-r="${esc(r.id)}"`)}
@@ -149,11 +154,12 @@ const V = {
     const sh = shares(r), mine = sh[S.me] || 0, st = m => paidState(S, r, m), others = Object.keys(sh).filter(m => m !== r.payer && sh[m]);
     if (r.payer !== S.me && mine) { const p = st(S.me);
       return `${nav('', menu)}<p class="b" style="margin:16px 6px 0">${p ? `Thanks, ${esc(me().name)}` : `You owe ${esc(M(r.payer).name)}`}</p><p class="amount" ${p ? '' : `data-n="${mine}"`}>${p ? 'All paid' : money(mine)}</p>
+      ${gapNote(r, S.me)}
       <div class="pr">${myPaper(r, S.me, mine)}${p ? `<div class="stamp ${stampNow === r.id ? 'now' : ''}">PAID</div>` : ''}</div>
-      <div class="stack push">${p ? btn('go', 'See the group', 'k', 'data-to="/"') : btn('pay', `Pay ${esc(M(r.payer).name)}`, 'k', `data-m="${esc(r.payer)}" data-c="${mine}" data-r="${esc(r.id)}"`)}${r.plain ? '' : btn('whole', 'See the whole receipt', '', `data-r="${esc(r.id)}"`)}</div>`; }
+      <div class="stack push">${p ? btn('go', 'See the group', 'k', 'data-to="/"') : btn('pay', `Pay ${esc(M(r.payer).name)}`, 'k', `data-m="${esc(r.payer)}" data-c="${mine}" data-r="${esc(r.id)}"`)}${r.plain ? '' : btn('whole', 'See the whole receipt', '', `data-r="${esc(r.id)}"`)}${p || !hasAll(r) ? '' : btn('out', r.plain ? "I wasn't in on this" : 'Take me out of the shared items', '', 'data-on="1"')}</div>`; }
     const due = sum(others.filter(m => !st(m)).map(m => sh[m])), iPaid = r.payer === S.me;
     return `${nav(r.store, menu)}<p class="amount" style="margin-top:20px" data-n="${iPaid ? due : total(r)}">${money(iPaid ? due : total(r))}</p><p style="margin:2px 6px 0">${iPaid ? (due ? 'still coming to you' : "Everyone's paid you back") : `${esc(M(r.payer).name)} paid`}</p>
-      <div class="card">${[...others, ...(sh[r.payer] ? [r.payer] : [])].map(m => { const p = st(m); return `<div class="row">${av(M(m))}<span class="g"><span class="b">${esc(nm(m))}</span><span class="small mut">${money(sh[m])}</span></span>${m === r.payer ? '<span class="small mut">Paid the bill</span>' : p ? `<span class="b">${p === 'paid' ? 'Paid' : 'Settled'}</span>${ico('check')}` : iPaid ? nudge(m, `your part of ${r.store} is ${money(sh[m])}`, r.id) : '<span class="small mut">Not yet</span>'}</div>`; }).join('')}</div>${r.plain ? '' : paper(r)}${btn('share', ico('share') + 'Text the group', 'w', `data-nt data-r="${esc(r.id)}" style="margin-top:16px"`)}`; },
+      <div class="card">${[...others, ...(sh[r.payer] ? [r.payer] : [])].map(m => { const p = st(m); return `<div class="row">${av(M(m))}<span class="g"><span class="b">${esc(nm(m))}</span><span class="small mut">${money(sh[m])}</span></span>${m === r.payer ? '<span class="small mut">Paid the bill</span>' : p ? `<span class="r"><span class="b">${p === 'paid' ? 'Paid' : 'Settled'}</span>${gap(r, m) ? `<span class="small mut">${money(Math.abs(gap(r, m)))} ${gap(r, m) > 0 ? 'back' : 'more'}</span>` : ''}</span>${ico('check')}` : iPaid ? nudge(m, `your part of ${r.store} is ${money(sh[m])}`, r.id) : '<span class="small mut">Not yet</span>'}</div>`; }).join('')}</div>${r.plain ? '' : paper(r)}${btn('share', ico('share') + 'Text the group', 'w', `data-nt data-r="${esc(r.id)}" style="margin-top:16px"`)}${hasAll(r) && r.items.some(i => (r.all || i.all) && !i.who.includes(S.me)) ? btn('out', 'Count me back in', '', 'data-on=""') : ''}`; },
   settle: () => { const T = transfers(S), pays = [...S.payments].reverse();
     return `${nav()}<h1>${T.length ? 'Settle up' : 'All even'}</h1><p class="sub">${T.length ? `${plural(S.receipts.filter(r => r.final).length, 'receipt')}, already netted out.` : 'Nobody owes anything right now.'}</p>
     ${T.length ? `<div class="card">${T.map(t => `<div class="row" style="min-height:76px">${av(M(t.from))}<span class="g"><span class="b">${t.from === S.me ? `You pay ${esc(M(t.to).name)}` : `${esc(M(t.from).name)} pays ${t.to === S.me ? 'you' : esc(M(t.to).name)}`}</span><span class="b" style="font-size:22px">${money(t.cents)}</span></span>${t.from === S.me ? btn('pay', 'Pay', 'k s', `data-m="${esc(t.to)}" data-c="${t.cents}"`) : t.to === S.me ? nudge(t.from, `you owe me ${money(t.cents)} for everything so far`) : ''}</div>`).join('')}</div>` : ''}
@@ -170,7 +176,8 @@ const V = {
     <label class="fld"><span>Group name</span><input name="group" value="${esc(S.name)}" maxlength="30" required></label><p class="small sub">Venmo and Cash App let friends pay you with the amount filled in.</p><div style="height:16px"></div><button class="btn w">Save</button></form>`,
 };
 const chip = (m, a, on) => `<div class="chip ${on ? 'on' : ''}" role="button" tabindex="0" data-a="${a}" data-m="${esc(m.id)}" aria-pressed="${on}">${av(m, 'sm')}${esc(nm(m.id))}</div>`;
-const eachNote = d => d.people.length ? (d.people.length === 1 ? `All on ${esc(nm(d.people[0]) === 'You' ? 'you' : nm(d.people[0]))}` : `Each of ${d.people.length} people`) : 'Pick who owes';
+const allIn = d => d.people.length === S.members.length || (!!d.all && d.people.length === d.was);
+const eachNote = d => allIn(d) && d.people.length ? `Everyone, plus late joiners` : d.people.length ? (d.people.length === 1 ? `All on ${esc(nm(d.people[0]) === 'You' ? 'you' : nm(d.people[0]))}` : `Each of ${d.people.length} people`) : 'Pick who owes';
 const panelNote = (d, off, t) => off ? `Receipt says ${money(d.printed)}` : d.items.some(i => !i.cents) ? 'Missing a price' : d.printed ? 'It all adds up' : 'Total';
 const tel = p => p.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3');
 const nudge = (m, text, r) => `<a class="btn k s" data-nt href="sms:${esc(M(m).phone)}${IOS ? '&' : '?'}body=${esc(encodeURIComponent(`Hey ${M(m).name}, ${text}. ${link(r)}`))}">Nudge</a>`;
@@ -293,11 +300,14 @@ const A = {
   person: e => { const m = e.dataset.m; draft.people = draft.people.includes(m) ? draft.people.filter(x => x !== m) : [...draft.people, m]; redraw(); },
   save: async () => { const d = draft; if (d.plain) { const n = d.items[0].name.trim(); if (!n) return toast('Give it a name.'); if (!d.items[0].cents) return toast('Add the amount.'); d.store = n; }
     const items = d.items.filter(i => i.name.trim() || i.cents); if (!items.some(i => i.cents)) return toast('Add a price to at least one item.'); if (items.some(i => !i.cents)) return toast('One item is missing its price.'); if (d.even && !d.people.length) return toast(d.plain ? "Pick who's paying for it." : 'Pick who is splitting it.');
-    const s = await act({ op: d.id ? 'edit' : 'add', r: d.id, store: d.store, date: d.date, payer: d.payer, items, tax: d.tax, tip: d.tip, other: d.other, even: d.even, plain: !!d.plain, people: d.people }); if (!s) return;
+    const s = await act({ op: d.id ? 'edit' : 'add', r: d.id, store: d.store, date: d.date, payer: d.payer, items, tax: d.tax, tip: d.tip, other: d.other, even: d.even, plain: !!d.plain, people: d.people, all: d.even && allIn(d) }); if (!s) return;
     const id = s.made, up = !d.id && photo; draft = null; printing = id; if (d.id) { depth--; history.back(); return; } go('/r/' + id, { replace: true }); celebrate('added', R(id));
     if (up) { photo = null; api(null, { raw: up, q: '&putphoto=' + id }).then(x => { if (x.rev > S.rev) { S = x; if (route() === '/r/' + id && !R(id).final) patch(R(id)); } }).catch(() => toast('The photo did not save, but the receipt did.')); } },
   claim: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || solo) return; const on = !i.who.includes(S.me); buzz();
     const rid = r.id; i.who = on ? [...i.who, S.me] : i.who.filter(w => w !== S.me); patch(r); const s = await act({ op: 'claim', r: rid, i: i.id, on }); const n = R(rid); if (s && n && !n.final) patch(n); },
+  everyone1: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || solo) return; const rid = r.id, on = !i.all; i.all = on; i.who = on ? S.members.map(m => m.id) : []; patch(r);
+    const s = await act({ op: 'everyone', r: rid, i: i.id, on }), n = R(rid); if (s && n && !n.final) patch(n); },
+  out: async e => { const id = paperOf(route()); if (await act({ op: 'out', r: id, on: !!e.dataset.on })) redraw(); },
   done: async e => { const id = paperOf(route()); const s = await act({ op: 'done', r: id, on: !!e.dataset.on }); if (!s) return; const r = R(id); if (r.final) celebrate('claimed', r); else if (e.dataset.on) celebrate('picked', r); move(r.final ? 'fwd' : '', ''); if (!r.final) scrollTo(0, 0); },
   finish: () => { const r = R(paperOf(route())), left = r.items.filter(i => !i.who.length && i.cents).length; if (!left) return ask('Finish without waiting?', "People who haven't picked will owe nothing on this one.", 'Finish', 'close', 'data-m="none"');
     sheet(`<h2>${plural(left, 'item')} nobody claimed</h2><p class="mut" style="margin-top:6px">What should happen to ${left === 1 ? 'it' : 'them'}?</p><div class="stack">${btn('close', 'Split evenly with everyone', 'k', 'data-m="split"')}${btn('close', `I'll take ${left === 1 ? 'it' : 'them'}`, 'f', 'data-m="me"')}${btn('shut', 'Keep waiting', '')}</div>`); },
@@ -316,7 +326,7 @@ const A = {
     const old = [...r.items], words = n => n.toLowerCase().match(/[a-z]{4,}/g) || [], alike = (a, b) => words(a).some(w => words(b).includes(w)), take = (i, ok) => { if (i.id) return; const k = old.findIndex(o => ok(o, i)); if (k >= 0) i.id = old.splice(k, 1)[0].id; };
     for (const ok of [(o, i) => o.cents === i.cents && alike(o.name, i.name), (o, i) => o.cents === i.cents, (o, i) => alike(o.name, i.name)]) for (const i of d.items) take(i, ok);
     draft = { ...structuredClone(r), store: d.store || r.store, date: d.date || r.date, items: d.items, tax: d.tax, tip: d.tip, other: d.other, printed: d.printed, people: S.members.map(m => m.id), note: 'Read again. Saving asks everyone to press Done again.' }; go('/edit', { replace: true }); },
-  edit: () => { const r = R(paperOf(route())); draft = { ...structuredClone(r), printed: 0, people: r.even ? [...r.items[0].who] : S.members.map(m => m.id), note: r.even ? '' : 'Saving asks everyone to press Done again.' }; closeSheet(); go(r.plain ? '/expense' : '/edit'); },
+  edit: () => { const r = R(paperOf(route())); draft = { ...structuredClone(r), printed: 0, was: r.items[0].who.length, people: r.even ? [...r.items[0].who] : S.members.map(m => m.id), note: r.even ? '' : 'Saving asks everyone to press Done again.' }; closeSheet(); go(r.plain ? '/expense' : '/edit'); },
   remove: () => ask('Delete this one?', "It goes away for everyone and can't be brought back.", 'Delete it', 'remove!'), 'remove!': async () => { if (await act({ op: 'remove', r: paperOf(route()) })) { closeSheet(); go('/', { replace: true, dir: 'back' }); } },
 };
 const redraw = () => { const y = scrollY; draw(); scrollTo(0, y); };
