@@ -242,6 +242,7 @@ function celebrate(kind, data) {
   if (kind === 'claimed') show('picks', 'All split', `${data.store}, done`);
   if (kind === 'paid') show('paid', 'Paid!', `${money(data.cents)} to ${M(data.to).name}`);
   if (kind === 'even') show('square', 'All square', 'Nobody owes anybody');
+  if (kind === 'added') show('added', 'Added!', `${data.store}, ${money(total(data))}`);
   if (kind === 'nope') play('nope', c, {}, tick);
   if (kind === 'sent') show('sent', 'Sent!', `${data.store} is with the group`);
 }
@@ -292,7 +293,7 @@ const A = {
   save: async () => { const d = draft; if (d.plain) { const n = d.items[0].name.trim(); if (!n) return toast('Give it a name.'); if (!d.items[0].cents) return toast('Add the amount.'); d.store = n; }
     const items = d.items.filter(i => i.name.trim() || i.cents); if (!items.some(i => i.cents)) return toast('Add a price to at least one item.'); if (items.some(i => !i.cents)) return toast('One item is missing its price.'); if (d.even && !d.people.length) return toast(d.plain ? "Pick who's paying for it." : 'Pick who is splitting it.');
     const s = await act({ op: d.id ? 'edit' : 'add', r: d.id, store: d.store, date: d.date, payer: d.payer, items, tax: d.tax, tip: d.tip, other: d.other, even: d.even, plain: !!d.plain, people: d.people }); if (!s) return;
-    const id = s.made, up = !d.id && photo; draft = null; printing = id; if (d.id) { depth--; history.back(); return; } go('/r/' + id, { replace: true });
+    const id = s.made, up = !d.id && photo; draft = null; printing = id; if (d.id) { depth--; history.back(); return; } go('/r/' + id, { replace: true }); celebrate('added', R(id));
     if (up) { photo = null; api(null, { raw: up, q: '&putphoto=' + id }).then(x => { if (x.rev > S.rev) { S = x; if (route() === '/r/' + id && !R(id).final) patch(R(id)); } }).catch(() => toast('The photo did not save, but the receipt did.')); } },
   claim: async e => { const r = R(paperOf(route())), i = r?.items.find(x => x.id === e.closest('.li').dataset.i); if (!i || solo) return; const on = !i.who.includes(S.me); buzz();
     const rid = r.id; i.who = on ? [...i.who, S.me] : i.who.filter(w => w !== S.me); patch(r); const s = await act({ op: 'claim', r: rid, i: i.id, on }); const n = R(rid); if (s && n && !n.final) patch(n); },
