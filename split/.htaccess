@@ -10,3 +10,8 @@ Header set Cache-Control "no-cache"
 Header set Cache-Control "public, max-age=2592000"
 </FilesMatch>
 </IfModule>
+<IfModule mod_headers.c>
+<FilesMatch "\.pack$">
+Header set Cache-Control "public, max-age=2592000"
+</FilesMatch>
+</IfModule>

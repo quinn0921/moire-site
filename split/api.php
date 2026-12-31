@@ -145,6 +145,16 @@ function handleRequest(): array {
     if (!hash_equals(START_KEY_HASH, hash('sha256', is_string($in['key'] ?? null) ? $in['key'] : ''))) meIndex(readGroup($g));
     return ['g' => newGroup(str($in['name'] ?? '', 30))];
   }
+  // How long reading a receipt took: seconds and phone system only, no names, groups or receipts. Read back with the start key.
+  if ($op === 'timing') {
+    meIndex(readGroup($g)); $f = dataDir() . '/timing.log'; $n = fn($v) => is_int($v) ? min(max($v, 0), 9999999) : 0;
+    if (@filesize($f) < 200000) file_put_contents($f, json_encode(['at' => gmdate('c'), 'ms' => array_map($n, array_slice(is_array($in['ms'] ?? null) ? array_values($in['ms']) : [], 0, 4)), 'all' => $n($in['all'] ?? 0), 'n' => $n($in['n'] ?? 0), 'fresh' => !empty($in['fresh']), 'os' => str($in['os'] ?? '', 30)]) . "\n", FILE_APPEND | LOCK_EX);
+    return ['ok' => true];
+  }
+  if ($op === 'timings') {
+    if (!hash_equals(START_KEY_HASH, hash('sha256', is_string($in['key'] ?? null) ? $in['key'] : ''))) throw new Oops('Not found.', 404);
+    return ['log' => array_map('json_decode', array_slice(@file(dataDir() . '/timing.log') ?: [], -50))];
+  }
   if ($op === 'peek') {
     $d = readGroup($g);
     return ['name' => $d['name'], 'names' => array_map(fn($m) => ['name' => $m['name'], 'color' => $m['color']], $d['members'])];

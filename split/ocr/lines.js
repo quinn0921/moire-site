@@ -1,6 +1,6 @@
 // Turns loose pieces of text into receipt lines, keeping what was printed and leaving out what was written by hand.
 const PRICE = /^(-?)\s*(?:[$S€£]\s*)?(-?)(\d{1,3}(?:,\d{3})+|\d{1,5})\s?[.,]\s?(\d{2})\s*(-?)\s*[A-Za-z*]{0,2}$/;
-const LOST = /^(-?)(?:[$€£]\s?(?=\d{3})|(?=\d+\s))(\d{1,4})\s?(\d{2})$/;   // "$2200": the printed dot was too faint to read
+const LOST = /^(-?)(?:[$€£]\s?|(?=\d+\s))(\d{1,4})\s?(\d{2})$/;   // "$2200": the printed dot was too faint to read
 export const amount = (t, lost) => { let m = t.match(PRICE); if (m) return (m[1] || m[2] || m[5] ? -1 : 1) * (+m[3].replace(/,/g, '') * 100 + +m[4]); m = lost && t.match(LOST); return m ? (m[1] ? -1 : 1) * (+m[2] * 100 + +m[3]) : null; };
 const mid = a => [...a].sort((x, y) => x - y)[a.length >> 1];
 

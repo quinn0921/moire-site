@@ -1,5 +1,5 @@
 import { total, subtotal, soFar, shares, balances, transfers, paidState, sum } from './math.js';
-import { shrink, jpeg, readReceipt, warm } from './read.js?v=3';
+import { shrink, jpeg, readReceipt, warm } from './read.js?v=4';
 import { play } from './quinn/moments.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app'), sheetEl = $('#sheet'), root = document.documentElement;
@@ -117,7 +117,7 @@ const V = {
   receipts: who => { const rs = newest().filter(r => !who || r.payer === who), days = [...new Set(rs.map(r => r.date))];
     return `${nav()}<h1>All receipts</h1><div class="pick" role="radiogroup" aria-label="Paid by"><span class="b">Paid by</span><div class="btn s ${who ? 'w' : 'k'}" style="min-height:40px" role="button" tabindex="0" data-a="filter" data-m="">Anyone</div>${S.members.map(m => `<span class="av" style="--c:${esc(m.color)}" role="button" tabindex="0" data-a="filter" data-m="${esc(m.id)}" aria-checked="${m.id === who}" aria-label="${esc(m.name)}">${esc([...m.name][0].toUpperCase())}</span>`).join('')}</div>
     ${rs.length ? `<div class="card">${days.map(d => `<p class="small b mut day">${esc(day(d))}</p>${rs.filter(r => r.date === d).map(rrow).join('')}`).join('')}</div><p class="small b" style="text-align:center;margin-top:18px">${money(sum(rs.map(total)))} across ${plural(rs.length, 'receipt')}</p>` : '<p class="sub">Nothing here yet.</p>'}`; },
-  reading: url => `${nav()}<h1>Reading the receipt</h1><div class="scan"><img src="${url}" alt="Your receipt"></div><div class="prog"><i></i></div><p class="sub small">This happens on your phone. The first one takes a little longer.</p>`,
+  reading: url => `${nav()}<h1>Reading the receipt</h1><div class="scan"><img src="${url}" alt="Your receipt"></div><div class="prog"><i></i></div><p class="sub small" id="doing">One moment.</p>`,
   edit: () => { const d = draft, t = total(d), off = d.printed && Math.abs(t - d.printed) > 1 && Math.abs(t - d.tip - d.printed) > 1;
     return `${nav()}<h1>${d.id ? 'Edit the receipt' : 'Check the receipt'}</h1>${d.note ? `<p class="sub">${esc(d.note)}</p>` : ''}
     <div class="rc ${d.fresh ? 'print' : ''}"><div class="pp"><div class="rh"><input data-k="store" value="${esc(d.store)}" placeholder="Where was it?" aria-label="Place" maxlength="50"><input data-k="date" type="date" value="${esc(d.date)}" aria-label="Date"></div><div class="dash"></div>
@@ -266,8 +266,9 @@ const blank = () => ({ store: '', date: today(), items: [{ name: '', cents: 0 }]
 let job = 0;
 /** Shows the reading page and reads. undefined: the person went elsewhere meanwhile. */
 async function look(c) {
-  const my = ++job; go('/reading'); let d = null;
-  try { d = await readReceipt(c, p => { const b = $('.prog i', app); if (b) b.style.transform = `scaleX(${Math.max(.05, p)})`; }); } catch (e) { console.error(e); }
+  const my = ++job; go('/reading'); let d = null; const t0 = performance.now();
+  try { d = await readReceipt(c, (p, wait) => { const b = $('.prog i', app), t = $('#doing', app); if (b) b.style.transform = `scaleX(${Math.max(.05, p)})`; if (t) t.textContent = wait ? `Getting the reader, ${Math.round(p * 100)}%. This happens once on each phone.` : 'Reading it on your phone.'; });
+    api({ op: 'timing', ms: d.ms, fresh: d.fresh, all: Math.round(performance.now() - t0), n: d.got.length, os: navigator.userAgent.match(/(?:iPhone OS|Android|Mac OS X|Windows NT) [\d_.]+/)?.[0] || '' }).catch(() => {}); } catch (e) { console.error(e); }
   return my === job && route() === '/reading' ? d : undefined;
 }
 async function snapped(file) {
